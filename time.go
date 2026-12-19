@@ -12,7 +12,9 @@ type TimeRange struct {
 	Start time.Time
 }
 
-// Contains returns true if the value time is within the TimeRange (inclusive).
+// Contains returns true if the value time is within a valid, inclusive
+// TimeRange. Zero endpoints and ranges whose end is before their start are
+// invalid and make Contains return false.
 func (tr TimeRange) Contains(value time.Time) bool {
 	return !tr.Start.IsZero() &&
 		!tr.End.IsZero() &&
@@ -75,9 +77,9 @@ func parseTimeWithFormat(input, format string) (time.Time, error) {
 	return value, nil
 }
 
-// splitTimeRange splits a time range string into start and end components. It
-// supports '|', ';', and '~' as separators. It returns a ParseError if the
-// input is empty or does not contain a valid separator.
+// splitTimeRange splits input at its single '|', ';', or '~' separator. It
+// returns a ParseError if input is empty or does not contain exactly one
+// separator. Empty endpoints are left for the time parser to reject.
 func splitTimeRange(input string) (string, string, error) {
 	if input == "" {
 		return "", "", &ParseError{
@@ -87,18 +89,15 @@ func splitTimeRange(input string) (string, string, error) {
 		}
 	}
 
-	for _, splitChar := range []rune{'|', ';', '~'} {
-		parts := strings.Split(input, string(splitChar))
-		if len(parts) == 2 {
-			return parts[0], parts[1], nil
+	index := strings.IndexAny(input, "|;~")
+	if index < 0 || index != strings.LastIndexAny(input, "|;~") {
+		return "", "", &ParseError{
+			Cause: fmt.Errorf("time range must contain exactly one separator: '|', ';', or '~'"),
+			Input: input,
+			Type:  "time range",
 		}
 	}
-
-	return "", "", &ParseError{
-		Cause: fmt.Errorf("invalid separator, must be '|', ';', or '~'"),
-		Input: input,
-		Type:  "time range",
-	}
+	return input[:index], input[index+1:], nil
 }
 
 // ParseTime parses a time string in RFC3339 format. It returns a ParseError if
@@ -107,11 +106,11 @@ func ParseTime(input string) (time.Time, error) {
 	return parseTimeWithFormat(input, time.RFC3339)
 }
 
-// ParseTimeRange parses a time range string into a TimeRange. The input string
-// must contain two RFC3339-formatted times separated by '|', ';', or '~'.
-// It returns a ParseError if the input cannot be split or either time cannot
-// be parsed. It does not validate endpoint order or reject zero times;
-// use ValidTimeRange to validate the parsed range.
+// ParseTimeRange parses two RFC3339 times separated by exactly one '|', ';',
+// or '~'. It returns a ParseError describing the full range if splitting or
+// parsing fails. Endpoint parse errors are available through the wrapped
+// cause. It does not validate endpoint order or reject zero times; use
+// ValidTimeRange to validate the parsed range.
 func ParseTimeRange(input string) (TimeRange, error) {
 	startStr, endStr, err := splitTimeRange(input)
 	if err != nil {
@@ -120,12 +119,20 @@ func ParseTimeRange(input string) (TimeRange, error) {
 
 	start, err := ParseTime(startStr)
 	if err != nil {
-		return TimeRange{}, err
+		return TimeRange{}, &ParseError{
+			Cause: err,
+			Input: input,
+			Type:  "time range",
+		}
 	}
 
 	end, err := ParseTime(endStr)
 	if err != nil {
-		return TimeRange{}, err
+		return TimeRange{}, &ParseError{
+			Cause: err,
+			Input: input,
+			Type:  "time range",
+		}
 	}
 
 	return TimeRange{
@@ -134,17 +141,19 @@ func ParseTimeRange(input string) (TimeRange, error) {
 	}, nil
 }
 
-// ParseTimeRangeWithFormats returns a parser function that parses time ranges
-// separated by '|', ';', or '~' using the specified formats. It tries each
-// format in order and accepts the first that parses both endpoints using the
-// same layout. If no formats are provided, it defaults to ParseTimeRange with
-// RFC3339 format. Use ValidTimeRange to validate the parsed range.
+// ParseTimeRangeWithFormats returns a parser for time ranges separated by
+// exactly one '|', ';', or '~'. Endpoint formats cannot contain these
+// separator characters. It tries each format in order, requiring the same
+// format for both endpoints. With no formats, it uses RFC3339. The format
+// list is copied when the parser is created. If all formats fail, the error
+// wraps the endpoint error from the last format. Use ValidTimeRange to
+// validate the parsed range.
 func ParseTimeRangeWithFormats(formats ...string) Parser[TimeRange] {
 	if len(formats) == 0 {
-		return func(input string) (TimeRange, error) {
-			return ParseTimeRange(input)
-		}
+		return ParseTimeRange
 	}
+
+	layouts := append([]string(nil), formats...)
 
 	return func(input string) (TimeRange, error) {
 		startStr, endStr, err := splitTimeRange(input)
@@ -153,14 +162,14 @@ func ParseTimeRangeWithFormats(formats ...string) Parser[TimeRange] {
 		}
 
 		var lastErr error
-		for _, format := range formats {
-			start, err := parseTimeWithFormat(startStr, format)
+		for _, layout := range layouts {
+			start, err := parseTimeWithFormat(startStr, layout)
 			if err != nil {
 				lastErr = err
 				continue
 			}
 
-			end, err := parseTimeWithFormat(endStr, format)
+			end, err := parseTimeWithFormat(endStr, layout)
 			if err != nil {
 				lastErr = err
 				continue
@@ -171,25 +180,29 @@ func ParseTimeRangeWithFormats(formats ...string) Parser[TimeRange] {
 				End:   end,
 			}, nil
 		}
-		return TimeRange{}, lastErr
+
+		return TimeRange{}, &ParseError{
+			Cause: lastErr,
+			Input: input,
+			Type:  "time range",
+		}
 	}
 }
 
-// ParseTimeWithFormats returns a parser function that parses times using the
-// specified formats. If no formats are provided, it defaults to using ParseTime
-// with RFC3339 format. It tries each format in order and returns the first
-// successful parse.
+// ParseTimeWithFormats returns a parser that tries the supplied formats in
+// order and returns the first successful parse. With no formats, it uses
+// RFC3339. The format list is copied when the parser is created.
 func ParseTimeWithFormats(formats ...string) Parser[time.Time] {
 	if len(formats) == 0 {
-		return func(input string) (time.Time, error) {
-			return ParseTime(input)
-		}
+		return ParseTime
 	}
+
+	layouts := append([]string(nil), formats...)
 
 	return func(input string) (time.Time, error) {
 		var lastErr error
-		for _, format := range formats {
-			value, err := parseTimeWithFormat(input, format)
+		for _, layout := range layouts {
+			value, err := parseTimeWithFormat(input, layout)
 			if err != nil {
 				lastErr = err
 				continue

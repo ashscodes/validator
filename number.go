@@ -6,13 +6,16 @@ import (
 )
 
 // Number represents the numeric types supported by the numeric validators.
+// Floating-point validators reject NaN values and compare infinities normally.
 type Number interface {
 	~int | ~int8 | ~int16 | ~int32 | ~int64 |
 		~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 |
 		~float32 | ~float64
 }
 
-// ParseFloat32 parses input as a 32-bit floating-point number.
+// ParseFloat32 parses input as a 32-bit floating-point number. It accepts
+// explicit NaN and infinity values without validating them. Numeric
+// validators reject NaN and compare infinities normally.
 func ParseFloat32(input string) (float32, error) {
 	value, err := strconv.ParseFloat(input, 32)
 	if err != nil {
@@ -25,7 +28,9 @@ func ParseFloat32(input string) (float32, error) {
 	return float32(value), nil
 }
 
-// ParseFloat64 parses input as a 64-bit floating-point number.
+// ParseFloat64 parses input as a 64-bit floating-point number. It accepts
+// explicit NaN and infinity values without validating them. Numeric
+// validators reject NaN and compare infinities normally.
 func ParseFloat64(input string) (float64, error) {
 	value, err := strconv.ParseFloat(input, 64)
 	if err != nil {
@@ -174,8 +179,13 @@ const (
 )
 
 // InRange returns a validator that accepts values between minimum and maximum,
-// inclusive. NaN values are rejected.
-func InRange[T Number](minimum, maximum T) Validator[T] {
+// inclusive. NaN values are rejected because they are unordered. It returns an
+// error if either bound is NaN or minimum is greater than maximum.
+func InRange[T Number](minimum, maximum T) (Validator[T], error) {
+	if !(minimum <= maximum) {
+		return nil, fmt.Errorf("invalid range bounds: %v to %v", minimum, maximum)
+	}
+
 	return func(value T) error {
 		if !(value >= minimum && value <= maximum) {
 			return &ValidationError[T]{
@@ -185,12 +195,17 @@ func InRange[T Number](minimum, maximum T) Validator[T] {
 			}
 		}
 		return nil
-	}
+	}, nil
 }
 
 // Max returns a validator that accepts values less than or equal to maximum.
-// NaN values are rejected.
-func Max[T Number](maximum T) Validator[T] {
+// NaN values are rejected because they are unordered. It returns an error if
+// maximum is NaN.
+func Max[T Number](maximum T) (Validator[T], error) {
+	if maximum != maximum {
+		return nil, fmt.Errorf("maximum must not be NaN")
+	}
+
 	return func(value T) error {
 		if !(value <= maximum) {
 			return &ValidationError[T]{
@@ -200,12 +215,17 @@ func Max[T Number](maximum T) Validator[T] {
 			}
 		}
 		return nil
-	}
+	}, nil
 }
 
 // Min returns a validator that accepts values greater than or equal to minimum.
-// NaN values are rejected.
-func Min[T Number](minimum T) Validator[T] {
+// NaN values are rejected because they are unordered. It returns an error if
+// minimum is NaN.
+func Min[T Number](minimum T) (Validator[T], error) {
+	if minimum != minimum {
+		return nil, fmt.Errorf("minimum must not be NaN")
+	}
+
 	return func(value T) error {
 		if !(value >= minimum) {
 			return &ValidationError[T]{
@@ -215,12 +235,18 @@ func Min[T Number](minimum T) Validator[T] {
 			}
 		}
 		return nil
-	}
+	}, nil
 }
 
 // NotInRange returns a validator that accepts values strictly below minimum
-// or strictly above maximum. NaN values are rejected.
-func NotInRange[T Number](minimum, maximum T) Validator[T] {
+// or strictly above maximum. NaN values are rejected because they are
+// unordered. It returns an error if either bound is NaN or minimum is greater
+// than maximum.
+func NotInRange[T Number](minimum, maximum T) (Validator[T], error) {
+	if !(minimum <= maximum) {
+		return nil, fmt.Errorf("invalid range bounds: %v to %v", minimum, maximum)
+	}
+
 	return func(value T) error {
 		if !(value < minimum || value > maximum) {
 			return &ValidationError[T]{
@@ -230,5 +256,5 @@ func NotInRange[T Number](minimum, maximum T) Validator[T] {
 			}
 		}
 		return nil
-	}
+	}, nil
 }

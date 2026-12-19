@@ -13,8 +13,10 @@ func ParseBool(input string) (bool, error) {
 	switch strings.ToLower(input) {
 	case "true", "1", "t", "yes", "y":
 		return true, nil
+
 	case "false", "0", "f", "no", "n":
 		return false, nil
+
 	default:
 		return false, &ParseError{
 			Cause: fmt.Errorf("invalid boolean value: %s", input),
