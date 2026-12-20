@@ -1,6 +1,8 @@
 # Validator
 
-A small Go library for parsing strings, transforming values, and validating them with composable functions.
+A small, dependency-free Go library for parsing strings, transforming values, and validating them with composable functions.
+
+Built around strongly typed Go functions, Validator makes it easy to define and compose custom parsers, transformations and validation rules.
 
 ## Requirements
 
@@ -67,9 +69,7 @@ parseName := validator.Compose(
 
 ## Custom parsing and transformations
 
-Parsing converts raw input into a typed value. Validation checks that value
-without changing it. Transformations fit between those steps when the parsed
-value should be changed before validation:
+Parsing converts raw input into a typed value. Validation checks that value without changing it. Transformations fit between those steps when the parsed value should be changed before validation:
 
 ```go
 func parseAge(input string) (int, error) {
@@ -83,8 +83,7 @@ func parseAge(input string) (int, error) {
 }
 ```
 
-`Compose` runs the parser once, then validators in order until one fails.
-`Map` applies a `Transform` after parsing:
+`Compose` runs the parser once, then validators in order until one fails. `Map` applies a `Transform` after parsing:
 
 ```go
 parseName := validator.Compose(
@@ -93,8 +92,7 @@ parseName := validator.Compose(
 )
 ```
 
-Keep parsing for raw-input conversion, transformation for ordinary typed
-mapping, and validation for rules that accept or reject a typed value.
+Keep parsing for raw-input conversion, transformation for ordinary typed mapping, and validation for rules that accept or reject a typed value.
 
 ## Error handling
 
